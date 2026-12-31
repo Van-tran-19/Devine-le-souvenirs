@@ -1,0 +1,1345 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Devine le Souvenir — Jeu en Couple</title>
+
+  <!-- Tailwind CSS via CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Google Fonts : Playfair Display (titres) & Inter (texte) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Playfair+Display:ital,wght@0,600;0,700;1,600&display=swap" rel="stylesheet" />
+
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+            serif: ['Playfair Display', 'serif'],
+          },
+          colors: {
+            cream: '#FDF8F5',
+            'cream-dark': '#F5EBE4',
+            coral: '#E06D53',
+            'coral-dark': '#C8553D',
+            terracotta: '#B84A39',
+            gold: '#EAB308',
+            'gold-light': '#FEF3C7',
+            ink: '#2D2424',
+            'ink-muted': '#6E5E5E',
+          }
+        }
+      }
+    };
+  </script>
+
+  <style>
+    body {
+      background-color: #FDF8F5;
+      color: #2D2424;
+      font-family: 'Inter', sans-serif;
+      overflow-x: hidden;
+    }
+
+    /* Animations personnalisées */
+    @keyframes floatSlow {
+      0%, 100% { transform: translateY(0px); }
+      50% { transform: translateY(-4px); }
+    }
+
+    @keyframes giftWiggle {
+      0%, 100% { transform: rotate(0deg) scale(1); }
+      20% { transform: rotate(-10deg) scale(1.1); }
+      40% { transform: rotate(10deg) scale(1.1); }
+      60% { transform: rotate(-6deg) scale(1.05); }
+      80% { transform: rotate(6deg) scale(1.05); }
+    }
+
+    @keyframes popIn {
+      0% { opacity: 0; transform: scale(0.92) translateY(8px); }
+      100% { opacity: 1; transform: scale(1) translateY(0); }
+    }
+
+    @keyframes scoreFloat {
+      0% { opacity: 1; transform: translateY(0) scale(1); }
+      100% { opacity: 0; transform: translateY(-48px) scale(1.25); }
+    }
+
+    .animate-gift-wiggle {
+      animation: giftWiggle 1.6s ease-in-out infinite;
+    }
+
+    .animate-pop-in {
+      animation: popIn 0.35s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+
+    .animate-score-float {
+      animation: scoreFloat 1.2s ease-out forwards;
+    }
+
+    /* Styles de la grille de tuiles sur la photo */
+    .photo-stage {
+      position: relative;
+      width: 100%;
+      max-width: 520px;
+      margin: 0 auto;
+      border-radius: 1rem;
+      overflow: hidden;
+      background-color: #F5EBE4;
+      box-shadow: 0 12px 30px -10px rgba(45, 36, 36, 0.16);
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    .photo-stage img {
+      display: block;
+      width: 100%;
+      height: auto;
+      max-height: 62vh;
+      object-fit: contain;
+      background: #2D2424;
+    }
+
+    .tile-grid {
+      position: absolute;
+      inset: 0;
+      display: grid;
+      width: 100%;
+      height: 100%;
+    }
+
+    .tile-cell {
+      position: relative;
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      transition: opacity 0.45s cubic-bezier(0.4, 0, 0.2, 1),
+                  transform 0.45s cubic-bezier(0.4, 0, 0.2, 1),
+                  background-color 0.25s ease;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+    }
+
+    /* Mode Préparation : tuile cachée (semi-transparente pour voir la photo en dessous) */
+    .tile-prep-hidden {
+      background-color: rgba(45, 36, 36, 0.68);
+      backdrop-filter: blur(2px);
+    }
+    .tile-prep-hidden:hover {
+      background-color: rgba(224, 109, 83, 0.55);
+    }
+
+    /* Mode Préparation : tuile choisie comme visible au départ */
+    .tile-prep-visible {
+      background-color: transparent;
+      border: 2px solid #E06D53;
+      box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.85);
+    }
+
+    /* Mode Jeu : tuile masquée opaque */
+    .tile-play-hidden {
+      background: linear-gradient(135deg, #E8C5B5 0%, #DFB3A0 100%);
+      border: 1px solid rgba(255, 255, 255, 0.45);
+    }
+    .tile-play-hidden:hover {
+      background: linear-gradient(135deg, #E06D53 0%, #D95D39 100%);
+    }
+    .tile-play-hidden:hover .tile-icon {
+      color: #FFFFFF;
+      transform: scale(1.15);
+    }
+
+    /* Mode Jeu : tuile révélée */
+    .tile-play-revealed {
+      opacity: 0;
+      transform: scale(0.82);
+      pointer-events: none;
+    }
+
+    /* Canvas Confettis */
+    #confetti-canvas {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      pointer-events: none;
+      z-index: 100;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- Canvas Confettis (déblocage du lot) -->
+  <canvas id="confetti-canvas" class="hidden"></canvas>
+
+  <!-- Toast de notification (remplace alert) -->
+  <div id="toast-container" class="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 flex flex-col gap-2 w-[90%] max-w-sm pointer-events-none"></div>
+
+  <!-- ========================================================= -->
+  <!-- HEADER PERSISTANT + BARRE DE PROGRESSION DU LOT SURPRISE  -->
+  <!-- ========================================================= -->
+  <header class="sticky top-0 z-30 bg-white/90 backdrop-blur-md border-b border-cream-dark shadow-sm">
+    <div class="max-w-3xl mx-auto px-4 py-3">
+      <div class="flex items-center justify-between gap-2 mb-2.5">
+        <button onclick="navigate('home')" class="flex items-center gap-2 text-left group">
+          <span class="w-9 h-9 rounded-xl bg-coral/15 text-coral flex items-center justify-center text-lg group-hover:scale-105 transition-transform">
+            📸
+          </span>
+          <div>
+            <h1 class="font-serif font-bold text-lg sm:text-xl leading-tight text-ink">Devine le Souvenir</h1>
+            <p class="text-[11px] text-ink-muted hidden sm:block">Le jeu de couple sur vos plus beaux moments</p>
+          </div>
+        </button>
+
+        <div class="flex items-center gap-1.5 sm:gap-2">
+          <button onclick="navigate('prepare')" id="nav-prepare-btn" class="px-3 py-1.5 rounded-xl text-xs sm:text-sm font-medium bg-cream hover:bg-cream-dark text-ink transition-colors">
+            + Préparer
+          </button>
+          <button onclick="navigate('home')" id="nav-settings-btn" class="p-2 rounded-xl bg-cream hover:bg-cream-dark text-ink-muted hover:text-ink transition-colors" title="Paramètres & Lot Surprise">
+            ⚙️
+          </button>
+        </div>
+      </div>
+
+      <!-- Barre de progression globale -->
+      <div class="bg-cream rounded-2xl p-2.5 border border-cream-dark/80">
+        <div class="flex items-center justify-between text-xs font-medium mb-1.5">
+          <div class="flex items-center gap-2">
+            <span class="text-coral font-bold text-sm" id="header-score">0 / 100 pts</span>
+            <span class="text-ink-muted">•</span>
+            <span class="text-ink-muted" id="header-rounds">0 manche</span>
+          </div>
+          <button onclick="handleGiftClick()" id="header-gift-btn" class="flex items-center gap-1 text-xs font-semibold text-amber-600 hover:text-amber-700 transition-colors" title="Lot Surprise">
+            <span id="header-gift-icon" class="text-base inline-block">🎁</span>
+            <span id="header-gift-label" class="hidden sm:inline">Lot surprise</span>
+          </button>
+        </div>
+        <div class="w-full h-2.5 bg-white rounded-full overflow-hidden shadow-inner border border-cream-dark">
+          <div id="header-progress-bar" class="h-full bg-gradient-to-r from-coral to-gold rounded-full transition-all duration-700 ease-out" style="width: 0%;"></div>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- ========================================================= -->
+  <!-- CONTENU PRINCIPAL                                         -->
+  <!-- ========================================================= -->
+  <main class="flex-1 w-full max-w-3xl mx-auto px-4 py-6 sm:py-8">
+
+    <!-- ======================================================= -->
+    <!-- VUE 1 : ACCUEIL & CONFIGURATION DU LOT SURPRISE         -->
+    <!-- ======================================================= -->
+    <section id="view-home" class="space-y-6 animate-pop-in">
+      <!-- Carte d'introduction -->
+      <div class="bg-white rounded-3xl p-6 sm:p-8 shadow-sm border border-cream-dark text-center">
+        <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-coral/10 text-coral text-xs font-semibold mb-3">
+          ✨ Jeu de couple 100% privé • Sans serveur
+        </div>
+        <h2 class="font-serif text-2xl sm:text-3xl font-bold text-ink mb-2">
+          Retrouvez vos souvenirs cachés
+        </h2>
+        <p class="text-sm sm:text-base text-ink-muted max-w-lg mx-auto">
+          Choisis une photo de vous deux, cache presque toute l'image, ajoute un petit indice et fais deviner le souvenir à ton/ta partenaire pour débloquer le <strong>Lot Surprise</strong> !
+        </p>
+
+        <div class="mt-6 flex flex-col sm:flex-row items-center justify-center gap-3">
+          <button onclick="navigate('prepare')" class="w-full sm:w-auto px-6 py-3.5 rounded-2xl bg-coral hover:bg-coral-dark text-white font-semibold shadow-md shadow-coral/25 transition-all active:scale-95 flex items-center justify-center gap-2">
+            <span>📸</span> Préparer une photo
+          </button>
+          <button onclick="startFromQueue()" id="home-queue-btn" class="hidden w-full sm:w-auto px-6 py-3.5 rounded-2xl bg-ink hover:bg-ink/90 text-white font-semibold shadow-md transition-all active:scale-95 flex items-center justify-center gap-2">
+            <span>▶️</span> Jouer la file (<span id="home-queue-count">0</span>)
+          </button>
+        </div>
+      </div>
+
+      <!-- Carte Paramètres & Lot Surprise -->
+      <div class="bg-white rounded-3xl p-6 sm:p-7 shadow-sm border border-cream-dark space-y-5">
+        <div class="flex items-center justify-between">
+          <h3 class="font-serif text-xl font-bold text-ink flex items-center gap-2">
+            <span>🎁</span> Objectif & Lot Surprise
+          </h3>
+          <button onclick="openResetModal()" class="text-xs font-medium text-ink-muted hover:text-coral underline underline-offset-2 transition-colors">
+            Réinitialiser la partie
+          </button>
+        </div>
+
+        <!-- Objectif de points -->
+        <div>
+          <label for="input-target-score" class="block text-sm font-semibold text-ink mb-1.5">
+            Objectif de points pour gagner le lot
+          </label>
+          <div class="flex items-center gap-3">
+            <input type="number" id="input-target-score" min="10" max="1000" step="10" value="100"
+              class="w-32 px-4 py-2.5 rounded-xl bg-cream border border-cream-dark font-bold text-ink focus:outline-none focus:ring-2 focus:ring-coral/40" />
+            <span class="text-sm text-ink-muted">points (environ 3 à 4 manches)</span>
+          </div>
+        </div>
+
+        <!-- Lot Surprise masqué -->
+        <div>
+          <div class="flex items-center justify-between mb-1.5">
+            <label for="input-reward" class="block text-sm font-semibold text-ink">
+              Le Lot Surprise (masqué pour garder le secret)
+            </label>
+            <button type="button" onclick="pickRandomReward()" class="text-xs font-semibold text-coral hover:text-coral-dark flex items-center gap-1 transition-colors">
+              <span>🎲</span> Idée aléatoire
+            </button>
+          </div>
+          <div class="relative flex items-center">
+            <input type="password" id="input-reward" placeholder="Ex : Massage de 20 min, Petit-déj au lit..."
+              class="w-full pl-4 pr-12 py-3 rounded-xl bg-cream border border-cream-dark text-ink placeholder:text-ink-muted/60 focus:outline-none focus:ring-2 focus:ring-coral/40" />
+            <button type="button" onclick="toggleRewardVisibility()" id="toggle-reward-eye"
+              class="absolute right-3 p-1.5 text-ink-muted hover:text-ink transition-colors" title="Afficher / Masquer">
+              👁️
+            </button>
+          </div>
+          <p class="text-xs text-ink-muted mt-1.5">
+            Astuce : clique sur l'œil pour vérifier ton texte, puis masque-le avant de passer l'écran.
+          </p>
+        </div>
+
+        <div class="pt-1 flex justify-end">
+          <button onclick="saveSettings()" class="px-5 py-2.5 rounded-xl bg-cream-dark hover:bg-coral hover:text-white text-ink font-semibold text-sm transition-colors">
+            💾 Enregistrer les paramètres
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ======================================================= -->
+    <!-- VUE 2 : MODE PRÉPARATION (UPLOADER & CACHER UNE PHOTO)  -->
+    <!-- ======================================================= -->
+    <section id="view-prepare" class="hidden space-y-6 animate-pop-in">
+      <div class="flex items-center justify-between">
+        <div>
+          <h2 class="font-serif text-2xl font-bold text-ink">Préparer un souvenir</h2>
+          <p class="text-xs sm:text-sm text-ink-muted">Télécharge une photo et choisis la petite zone visible au départ.</p>
+        </div>
+        <button onclick="navigate('home')" class="text-sm text-ink-muted hover:text-ink font-medium px-3 py-1.5 rounded-xl hover:bg-cream-dark transition-colors">
+          ← Retour
+        </button>
+      </div>
+
+      <!-- Zone d'upload -->
+      <div class="bg-white rounded-3xl p-5 sm:p-6 shadow-sm border border-cream-dark space-y-5">
+        <div id="upload-dropzone"
+          class="border-2 border-dashed border-coral/40 hover:border-coral bg-cream/60 hover:bg-cream rounded-2xl p-8 text-center cursor-pointer transition-all">
+          <input type="file" id="photo-input" accept="image/*" class="hidden" />
+          <div class="text-4xl mb-2">🖼️</div>
+          <p class="font-semibold text-ink">Clique ou glisse une photo ici</p>
+          <p class="text-xs text-ink-muted mt-1">La photo reste 100% sur ton appareil (rien n'est envoyé sur internet).</p>
+        </div>
+
+        <!-- Éditeur de grille (affiché une fois la photo chargée) -->
+        <div id="prep-editor" class="hidden space-y-5">
+          <!-- Contrôles de la grille -->
+          <div class="flex flex-wrap items-center justify-between gap-3 bg-cream p-3 rounded-2xl">
+            <div class="flex items-center gap-2">
+              <span class="text-xs font-semibold text-ink-muted">Grille :</span>
+              <div class="inline-flex rounded-xl bg-white p-1 border border-cream-dark">
+                <button type="button" onclick="setGridSize(3)" data-grid="3" class="grid-size-btn px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors">3×3</button>
+                <button type="button" onclick="setGridSize(4)" data-grid="4" class="grid-size-btn px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors">4×4</button>
+                <button type="button" onclick="setGridSize(5)" data-grid="5" class="grid-size-btn px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors">5×5</button>
+              </div>
+            </div>
+
+            <div class="flex items-center gap-2">
+              <button type="button" onclick="pickRandomVisibleTile()" class="px-3 py-1.5 rounded-xl bg-white border border-cream-dark hover:border-coral text-xs font-semibold text-ink transition-colors">
+                🎲 Zone aléatoire
+              </button>
+              <button type="button" onclick="resetUpload()" class="px-3 py-1.5 rounded-xl bg-white border border-cream-dark hover:text-coral text-xs font-medium text-ink-muted transition-colors">
+                Changer photo
+              </button>
+            </div>
+          </div>
+
+          <p class="text-xs text-center text-ink-muted">
+            Clique sur <strong>1 ou 2 cases</strong> pour les laisser visibles au départ (<span id="prep-visible-count" class="font-bold text-coral">1</span> case visible sélectionnée).
+          </p>
+
+          <!-- Zone Photo + Grille interactive -->
+          <div class="photo-stage">
+            <img id="prep-image" src="" alt="Aperçu du souvenir" />
+            <div id="prep-grid" class="tile-grid"></div>
+          </div>
+
+          <!-- Champs Indice, Réponse et Points -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
+            <div class="sm:col-span-2">
+              <label for="input-clue" class="block text-sm font-semibold text-ink mb-1">
+                💡 Indice à afficher
+              </label>
+              <input type="text" id="input-clue" placeholder="Ex : On a pris cette photo juste avant la pluie..."
+                class="w-full px-4 py-2.5 rounded-xl bg-cream border border-cream-dark text-sm text-ink focus:outline-none focus:ring-2 focus:ring-coral/40" />
+            </div>
+
+            <div>
+              <label for="input-answer" class="block text-sm font-semibold text-ink mb-1">
+                💬 Souvenir / Réponse attendue <span class="text-xs font-normal text-ink-muted">(caché)</span>
+              </label>
+              <input type="text" id="input-answer" placeholder="Ex : Balade à la plage en août"
+                class="w-full px-4 py-2.5 rounded-xl bg-cream border border-cream-dark text-sm text-ink focus:outline-none focus:ring-2 focus:ring-coral/40" />
+            </div>
+
+            <div>
+              <label for="input-points" class="block text-sm font-semibold text-ink mb-1">
+                ⭐ Points de la manche
+              </label>
+              <input type="number" id="input-points" min="10" max="100" step="5" value="30"
+                class="w-full px-4 py-2.5 rounded-xl bg-cream border border-cream-dark text-sm font-bold text-ink focus:outline-none focus:ring-2 focus:ring-coral/40" />
+            </div>
+          </div>
+
+          <!-- Boutons d'action -->
+          <div class="flex flex-col sm:flex-row gap-3 pt-2">
+            <button type="button" onclick="addRoundToQueue()" class="sm:flex-1 px-4 py-3 rounded-2xl bg-cream-dark hover:bg-cream-dark/80 text-ink font-semibold text-sm transition-all active:scale-95">
+              ➕ Ajouter à la file d'attente
+            </button>
+            <button type="button" onclick="launchRoundNow()" class="sm:flex-[1.4] px-5 py-3.5 rounded-2xl bg-coral hover:bg-coral-dark text-white font-semibold text-sm sm:text-base shadow-md shadow-coral/25 transition-all active:scale-95">
+              🚀 C'est prêt ! Passer l'écran à l'autre
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- File d'attente des manches préparées -->
+      <div id="queue-panel" class="hidden bg-white rounded-3xl p-5 sm:p-6 shadow-sm border border-cream-dark space-y-4">
+        <div class="flex items-center justify-between">
+          <h3 class="font-serif text-lg font-bold text-ink">
+            📚 File d'attente (<span id="queue-count">0</span>)
+          </h3>
+          <button onclick="startFromQueue()" class="px-4 py-2 rounded-xl bg-ink hover:bg-ink/90 text-white text-xs sm:text-sm font-semibold transition-colors">
+            ▶️ Lancer la file maintenant
+          </button>
+        </div>
+        <div id="queue-list" class="space-y-2"></div>
+      </div>
+    </section>
+
+    <!-- ======================================================= -->
+    <!-- VUE 3 : ÉCRAN DE TRANSITION (PASSER LE TÉLÉPHONE)       -->
+    <!-- ======================================================= -->
+    <section id="view-handoff" class="hidden animate-pop-in">
+      <div class="bg-white rounded-3xl p-8 sm:p-10 shadow-sm border border-cream-dark text-center max-w-md mx-auto my-6 space-y-5">
+        <div class="w-20 h-20 mx-auto rounded-3xl bg-coral/10 flex items-center justify-center text-4xl">
+          🤝
+        </div>
+        <h2 class="font-serif text-2xl sm:text-3xl font-bold text-ink">
+          À ton tour de deviner !
+        </h2>
+        <p class="text-sm text-ink-muted">
+          Passe l'écran à ton/ta partenaire. Quand tu es prêt(e) à découvrir l'indice et le bout de photo, appuie ci-dessous.
+        </p>
+        <button onclick="beginPlayRound()" class="w-full py-4 rounded-2xl bg-coral hover:bg-coral-dark text-white font-bold text-base shadow-lg shadow-coral/25 transition-all active:scale-95">
+          👀 Je suis prêt(e) !
+        </button>
+      </div>
+    </section>
+
+    <!-- ======================================================= -->
+    <!-- VUE 4 : MODE JEU (DEVINER LE SOUVENIR)                  -->
+    <!-- ======================================================= -->
+    <section id="view-play" class="hidden space-y-5 animate-pop-in">
+      <!-- Barre de stats de la manche -->
+      <div class="grid grid-cols-3 gap-2.5 sm:gap-3">
+        <div class="bg-white rounded-2xl p-3 border border-cream-dark text-center shadow-sm">
+          <div class="text-[11px] uppercase tracking-wider text-ink-muted font-semibold">En jeu</div>
+          <div class="text-lg sm:text-xl font-bold text-coral" id="play-points">30 pts</div>
+        </div>
+        <div class="bg-white rounded-2xl p-3 border border-cream-dark text-center shadow-sm">
+          <div class="text-[11px] uppercase tracking-wider text-ink-muted font-semibold">Cases</div>
+          <div class="text-lg sm:text-xl font-bold text-ink" id="play-tiles-stat">1 / 16</div>
+        </div>
+        <div class="bg-white rounded-2xl p-3 border border-cream-dark text-center shadow-sm">
+          <div class="text-[11px] uppercase tracking-wider text-ink-muted font-semibold">Chrono</div>
+          <div class="text-lg sm:text-xl font-bold text-ink font-mono" id="play-timer">00:00</div>
+        </div>
+      </div>
+
+      <!-- Carte Indice -->
+      <div class="bg-gradient-to-r from-amber-50 to-cream rounded-2xl p-4 border border-amber-200/70 flex items-start gap-3">
+        <span class="text-2xl leading-none">💡</span>
+        <div>
+          <div class="text-xs font-bold uppercase tracking-wider text-amber-800/80 mb-0.5">Indice</div>
+          <p id="play-clue-text" class="text-sm sm:text-base font-medium text-ink"></p>
+        </div>
+      </div>
+
+      <!-- Photo masquée -->
+      <div class="photo-stage relative">
+        <img id="play-image" src="" alt="Souvenir mystère" />
+        <div id="play-grid" class="tile-grid"></div>
+        <!-- Animation de points flottants -->
+        <div id="floating-score-anchor" class="pointer-events-none absolute inset-0 flex items-center justify-center z-20"></div>
+      </div>
+
+      <!-- Contrôles pendant la recherche -->
+      <div id="play-active-controls" class="bg-white rounded-3xl p-5 shadow-sm border border-cream-dark space-y-4">
+        <div class="flex flex-col sm:flex-row gap-3">
+          <button onclick="revealExtraTile()" id="btn-reveal-one"
+            class="flex-1 px-4 py-3 rounded-2xl bg-cream hover:bg-cream-dark text-ink font-semibold text-sm border border-cream-dark transition-all active:scale-95 flex items-center justify-center gap-2">
+            <span>🔍</span> Révéler une case en plus <span class="text-coral font-bold">(-5 pts)</span>
+          </button>
+          <button onclick="revealAllPhoto()"
+            class="flex-1 px-4 py-3 rounded-2xl bg-ink hover:bg-ink/90 text-white font-semibold text-sm shadow-md transition-all active:scale-95 flex items-center justify-center gap-2">
+            <span>✨</span> Révéler toute la photo
+          </button>
+        </div>
+
+        <!-- Proposition optionnelle -->
+        <div>
+          <input type="text" id="play-guess-input" placeholder="Ta proposition (optionnel, ou devine à l'oral !)"
+            class="w-full px-4 py-2.5 rounded-xl bg-cream border border-cream-dark text-sm text-ink focus:outline-none focus:ring-2 focus:ring-coral/40" />
+        </div>
+      </div>
+
+      <!-- Panneau de validation après révélation complète -->
+      <div id="play-reveal-panel" class="hidden bg-white rounded-3xl p-6 shadow-sm border border-cream-dark space-y-5 text-center animate-pop-in">
+        <div>
+          <span class="inline-block px-3 py-1 rounded-full bg-cream text-ink-muted text-xs font-semibold mb-2">
+            Souvenir dévoilé
+          </span>
+          <h3 id="play-answer-display" class="font-serif text-xl sm:text-2xl font-bold text-ink"></h3>
+          <p id="play-user-guess-echo" class="hidden text-xs text-ink-muted mt-1"></p>
+        </div>
+
+        <div id="play-validation-buttons" class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <button onclick="validateRound(true)"
+            class="py-3.5 px-5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm sm:text-base shadow-md shadow-emerald-600/20 transition-all active:scale-95">
+            ✅ Trouvé ! (+<span id="validate-pts-label">30</span> pts)
+          </button>
+          <button onclick="validateRound(false)"
+            class="py-3.5 px-5 rounded-2xl bg-cream-dark hover:bg-rose-100 hover:text-rose-700 text-ink font-semibold text-sm sm:text-base transition-all active:scale-95">
+            ❌ Pas trouvé (0 pt)
+          </button>
+        </div>
+
+        <div id="play-next-buttons" class="hidden flex-col sm:flex-row gap-3 justify-center pt-1">
+          <button onclick="nextQueuedRound()" id="btn-next-queue"
+            class="hidden px-6 py-3.5 rounded-2xl bg-coral hover:bg-coral-dark text-white font-bold text-sm sm:text-base shadow-md transition-all active:scale-95">
+            ▶️ Manche suivante (<span id="next-queue-remaining">0</span>)
+          </button>
+          <button onclick="navigate('prepare')"
+            class="px-6 py-3.5 rounded-2xl bg-ink hover:bg-ink/90 text-white font-semibold text-sm sm:text-base transition-all active:scale-95">
+            📸 Préparer une nouvelle photo
+          </button>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- ========================================================= -->
+  <!-- MODALE DE DÉBLOCAGE DU LOT SURPRISE                       -->
+  <!-- ========================================================= -->
+  <div id="reward-modal" class="hidden fixed inset-0 z-50 bg-ink/60 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl max-w-md w-full p-7 sm:p-8 text-center shadow-2xl border border-gold/30 animate-pop-in relative overflow-hidden">
+      <div class="text-5xl mb-3 animate-gift-wiggle inline-block" id="modal-gift-emoji">🎁</div>
+      <h2 class="font-serif text-2xl sm:text-3xl font-bold text-ink mb-2">
+        Objectif atteint !
+      </h2>
+      <p class="text-sm text-ink-muted mb-6">
+        Bravo ! Tu as atteint <strong class="text-coral" id="modal-final-score">100 pts</strong> et débloqué ton Lot Surprise.
+      </p>
+
+      <!-- État fermé : bouton ouvrir -->
+      <div id="reward-locked-box">
+        <button onclick="openSurpriseReward()"
+          class="w-full py-4 rounded-2xl bg-gradient-to-r from-coral to-gold text-white font-bold text-base shadow-lg shadow-coral/30 hover:opacity-95 transition-all active:scale-95">
+          ✨ Ouvrir mon cadeau !
+        </button>
+      </div>
+
+      <!-- État ouvert : révélation du lot -->
+      <div id="reward-unlocked-box" class="hidden space-y-5 animate-pop-in">
+        <div class="bg-gradient-to-br from-amber-50 to-cream border-2 border-gold/60 rounded-2xl p-5 shadow-inner">
+          <div class="text-xs uppercase tracking-widest font-bold text-amber-700 mb-1">Ton Lot Surprise</div>
+          <div id="modal-reward-text" class="font-serif text-xl sm:text-2xl font-bold text-ink"></div>
+        </div>
+
+        <div class="flex flex-col gap-2.5">
+          <button onclick="startNewGameAfterWin()"
+            class="w-full py-3.5 rounded-2xl bg-coral hover:bg-coral-dark text-white font-semibold text-sm transition-all">
+            🔄 Nouvelle partie (nouveau lot)
+          </button>
+          <button onclick="closeRewardModal()"
+            class="w-full py-2.5 rounded-2xl bg-cream hover:bg-cream-dark text-ink-muted font-medium text-sm transition-colors">
+            Continuer à jouer
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========================================================= -->
+  <!-- MODALE DE CONFIRMATION DE RÉINITIALISATION                -->
+  <!-- ========================================================= -->
+  <div id="reset-modal" class="hidden fixed inset-0 z-50 bg-ink/50 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl max-w-sm w-full p-6 text-center shadow-xl animate-pop-in space-y-4">
+      <div class="text-3xl">🔄</div>
+      <h3 class="font-serif text-xl font-bold text-ink">Réinitialiser la partie ?</h3>
+      <p class="text-sm text-ink-muted">
+        Le score global et le nombre de manches seront remis à zéro. Tu pourras choisir un nouveau Lot Surprise.
+      </p>
+      <div class="flex gap-3 pt-2">
+        <button onclick="closeResetModal()" class="flex-1 py-2.5 rounded-xl bg-cream hover:bg-cream-dark text-ink font-medium text-sm">
+          Annuler
+        </button>
+        <button onclick="confirmResetGame()" class="flex-1 py-2.5 rounded-xl bg-coral hover:bg-coral-dark text-white font-semibold text-sm">
+          Réinitialiser
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========================================================= -->
+  <!-- JAVASCRIPT : LOGIQUE COMPLÈTE DU JEU                      -->
+  <!-- ========================================================= -->
+  <script>
+    // =========================================================
+    // 1. ÉTAT GLOBAL & CONSTANTES
+    // =========================================================
+    const STORAGE_KEY = 'devine_le_souvenir_v1';
+
+    const REWARD_IDEAS = [
+      "Massage relaxant de 20 minutes 💆‍♀️",
+      "Choix du prochain film + snacks maison 🍿",
+      "Petit-déjeuner au lit ce week-end 🥐",
+      "Dîner maison de ton choix préparé par mes soins 🍝",
+      "Soirée sans téléphones avec apéro 🍷",
+      "Un dessert ou une glace offerte lors de notre prochaine sortie 🍦",
+      "Joker : je m'occupe de la prochaine corvée à ta place ✨",
+      "Balade surprise à l'endroit que tu préfères 🌅"
+    ];
+
+    let state = {
+      score: 0,
+      targetScore: 100,
+      roundsPlayed: 0,
+      rewardText: "Massage relaxant de 20 minutes 💆‍♀️",
+      rewardUnlockedShown: false
+    };
+
+    // File d'attente des manches (stockée en mémoire pour supporter plusieurs photos haute qualité)
+    let roundQueue = [];
+
+    // État temporaire de préparation
+    let prepData = {
+      imageDataUrl: null,
+      gridSize: 4,
+      visibleTiles: new Set([0])
+    };
+
+    // État de la manche en cours
+    let currentRound = null;
+    let playRevealedSet = new Set();
+    let playCurrentPoints = 30;
+    let playTimerInterval = null;
+    let playSeconds = 0;
+    let playIsRevealedAll = false;
+
+    // =========================================================
+    // 2. INITIALISATION & SAUVEGARDE LOCALSTORAGE
+    // =========================================================
+    function loadState() {
+      try {
+        const saved = localStorage.getItem(STORAGE_KEY);
+        if (saved) {
+          const parsed = JSON.parse(saved);
+          state = { ...state, ...parsed };
+        }
+      } catch (e) {
+        console.warn("Impossible de charger localStorage:", e);
+      }
+      syncSettingsInputs();
+      updateHeaderUI();
+    }
+
+    function saveState() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      } catch (e) {
+        console.warn("Impossible de sauvegarder dans localStorage:", e);
+      }
+      updateHeaderUI();
+    }
+
+    function syncSettingsInputs() {
+      document.getElementById('input-target-score').value = state.targetScore;
+      document.getElementById('input-reward').value = state.rewardText;
+    }
+
+    // =========================================================
+    // 3. NAVIGATION & INTERFACE HEADER
+    // =========================================================
+    function navigate(viewName) {
+      stopPlayTimer();
+      ['home', 'prepare', 'handoff', 'play'].forEach(v => {
+        document.getElementById(`view-${v}`).classList.add('hidden');
+      });
+      document.getElementById(`view-${viewName}`).classList.remove('hidden');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+
+      if (viewName === 'home') {
+        updateQueueUI();
+      }
+    }
+
+    function updateHeaderUI() {
+      const pct = Math.min(100, Math.round((state.score / Math.max(1, state.targetScore)) * 100));
+      document.getElementById('header-score').textContent = `${state.score} / ${state.targetScore} pts`;
+      document.getElementById('header-rounds').textContent = `${state.roundsPlayed} manche${state.roundsPlayed > 1 ? 's' : ''}`;
+      document.getElementById('header-progress-bar').style.width = `${pct}%`;
+
+      const giftIcon = document.getElementById('header-gift-icon');
+      const giftLabel = document.getElementById('header-gift-label');
+
+      if (state.score >= state.targetScore) {
+        giftIcon.classList.add('animate-gift-wiggle');
+        giftLabel.textContent = "Ouvrir le lot !";
+      } else if (pct >= 70) {
+        giftIcon.classList.add('animate-gift-wiggle');
+        giftLabel.textContent = "Presque là !";
+      } else {
+        giftIcon.classList.remove('animate-gift-wiggle');
+        giftLabel.textContent = "Lot surprise";
+      }
+    }
+
+    function handleGiftClick() {
+      if (state.score >= state.targetScore) {
+        openRewardModal();
+      } else {
+        const remaining = state.targetScore - state.score;
+        showToast(`Encore ${remaining} pts pour débloquer le Lot Surprise ! 🎁`);
+      }
+    }
+
+    // =========================================================
+    // 4. PARAMÈTRES & LOT SURPRISE
+    // =========================================================
+    function pickRandomReward() {
+      const input = document.getElementById('input-reward');
+      let next = REWARD_IDEAS[Math.floor(Math.random() * REWARD_IDEAS.length)];
+      if (next === input.value) {
+        next = REWARD_IDEAS[(REWARD_IDEAS.indexOf(next) + 1) % REWARD_IDEAS.length];
+      }
+      input.value = next;
+      // Montre brièvement le texte pour que celui qui prépare le voie
+      input.type = 'text';
+      document.getElementById('toggle-reward-eye').textContent = '🙈';
+      showToast("Nouvelle idée de lot sélectionnée !");
+    }
+
+    function toggleRewardVisibility() {
+      const input = document.getElementById('input-reward');
+      const btn = document.getElementById('toggle-reward-eye');
+      if (input.type === 'password') {
+        input.type = 'text';
+        btn.textContent = '🙈';
+      } else {
+        input.type = 'password';
+        btn.textContent = '👁️';
+      }
+    }
+
+    function saveSettings() {
+      const targetVal = parseInt(document.getElementById('input-target-score').value, 10);
+      const rewardVal = document.getElementById('input-reward').value.trim();
+
+      if (isNaN(targetVal) || targetVal < 10) {
+        showToast("L'objectif doit être d'au moins 10 points.", "error");
+        return;
+      }
+
+      state.targetScore = targetVal;
+      state.rewardText = rewardVal || "Une belle surprise rien que pour toi ❤️";
+      // Remasque automatiquement le lot après sauvegarde
+      document.getElementById('input-reward').type = 'password';
+      document.getElementById('toggle-reward-eye').textContent = '👁️';
+
+      saveState();
+      showToast("Paramètres enregistrés ! ✨");
+    }
+
+    // =========================================================
+    // 5. MODE PRÉPARATION : UPLOAD, COMPRESSION & GRILLE
+    // =========================================================
+    const dropzone = document.getElementById('upload-dropzone');
+    const photoInput = document.getElementById('photo-input');
+
+    dropzone.addEventListener('click', () => photoInput.click());
+    dropzone.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      dropzone.classList.add('border-coral', 'bg-cream');
+    });
+    dropzone.addEventListener('dragleave', () => {
+      dropzone.classList.remove('border-coral', 'bg-cream');
+    });
+    dropzone.addEventListener('drop', (e) => {
+      e.preventDefault();
+      dropzone.classList.remove('border-coral', 'bg-cream');
+      if (e.dataTransfer.files && e.dataTransfer.files[0]) {
+        handleImageFile(e.dataTransfer.files[0]);
+      }
+    });
+    photoInput.addEventListener('change', (e) => {
+      if (e.target.files && e.target.files[0]) {
+        handleImageFile(e.target.files[0]);
+      }
+    });
+
+    function handleImageFile(file) {
+      if (!file.type.startsWith('image/')) {
+        showToast("Merci de choisir un fichier image valide.", "error");
+        return;
+      }
+
+      const reader = new FileReader();
+      reader.onload = (event) => {
+        const img = new Image();
+        img.onload = () => {
+          // Redimensionne proprement pour des performances fluides sur mobile
+          const maxDim = 900;
+          let w = img.width;
+          let h = img.height;
+          if (w > maxDim || h > maxDim) {
+            if (w > h) {
+              h = Math.round((h * maxDim) / w);
+              w = maxDim;
+            } else {
+              w = Math.round((w * maxDim) / h);
+              h = maxDim;
+            }
+          }
+          const canvas = document.createElement('canvas');
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, w, h);
+
+          prepData.imageDataUrl = canvas.toDataURL('image/jpeg', 0.82);
+          document.getElementById('prep-image').src = prepData.imageDataUrl;
+          dropzone.classList.add('hidden');
+          document.getElementById('prep-editor').classList.remove('hidden');
+
+          setGridSize(prepData.gridSize);
+          pickRandomVisibleTile();
+        };
+        img.src = event.target.result;
+      };
+      reader.readAsDataURL(file);
+    }
+
+    function resetUpload() {
+      prepData.imageDataUrl = null;
+      photoInput.value = '';
+      document.getElementById('prep-editor').classList.add('hidden');
+      dropzone.classList.remove('hidden');
+    }
+
+    function setGridSize(size) {
+      prepData.gridSize = size;
+      prepData.visibleTiles = new Set();
+
+      // Mise à jour des boutons de taille
+      document.querySelectorAll('.grid-size-btn').forEach(btn => {
+        const isSelected = parseInt(btn.dataset.grid, 10) === size;
+        btn.className = isSelected
+          ? 'grid-size-btn px-2.5 py-1 rounded-lg text-xs font-semibold bg-coral text-white transition-colors'
+          : 'grid-size-btn px-2.5 py-1 rounded-lg text-xs font-semibold text-ink-muted hover:text-ink transition-colors';
+      });
+
+      // Sélectionne une case aléatoire par défaut
+      const total = size * size;
+      prepData.visibleTiles.add(Math.floor(Math.random() * total));
+      renderPrepGrid();
+    }
+
+    function pickRandomVisibleTile() {
+      const total = prepData.gridSize * prepData.gridSize;
+      prepData.visibleTiles = new Set([Math.floor(Math.random() * total)]);
+      renderPrepGrid();
+    }
+
+    function renderPrepGrid() {
+      const grid = document.getElementById('prep-grid');
+      const size = prepData.gridSize;
+      const total = size * size;
+
+      grid.style.gridTemplateColumns = `repeat(${size}, 1fr)`;
+      grid.style.gridTemplateRows = `repeat(${size}, 1fr)`;
+      grid.innerHTML = '';
+
+      for (let i = 0; i < total; i++) {
+        const cell = document.createElement('div');
+        const isVisible = prepData.visibleTiles.has(i);
+        cell.className = `tile-cell ${isVisible ? 'tile-prep-visible' : 'tile-prep-hidden'}`;
+        cell.innerHTML = isVisible
+          ? '<span class="px-1.5 py-0.5 rounded-md bg-coral text-white text-[10px] font-bold shadow">Visible</span>'
+          : '<span class="text-white/40 text-xs font-medium">🔒</span>';
+
+        cell.addEventListener('click', () => {
+          if (prepData.visibleTiles.has(i)) {
+            if (prepData.visibleTiles.size > 1) {
+              prepData.visibleTiles.delete(i);
+            } else {
+              showToast("Garde au moins 1 case visible pour l'indice !");
+            }
+          } else {
+            if (prepData.visibleTiles.size >= total - 1) {
+              showToast("Laisse au moins une partie de la photo cachée !");
+              return;
+            }
+            prepData.visibleTiles.add(i);
+          }
+          renderPrepGrid();
+        });
+        grid.appendChild(cell);
+      }
+
+      document.getElementById('prep-visible-count').textContent = prepData.visibleTiles.size;
+    }
+
+    function buildRoundFromPrep() {
+      if (!prepData.imageDataUrl) {
+        showToast("Ajoute d'abord une photo !", "error");
+        return null;
+      }
+      const clue = document.getElementById('input-clue').value.trim();
+      const answer = document.getElementById('input-answer').value.trim();
+      const points = Math.max(10, parseInt(document.getElementById('input-points').value, 10) || 30);
+
+      return {
+        id: Date.now() + Math.random(),
+        imageDataUrl: prepData.imageDataUrl,
+        gridSize: prepData.gridSize,
+        initialVisible: Array.from(prepData.visibleTiles),
+        clue: clue || "Observe bien ce petit bout de photo...",
+        answer: answer || "Souvenir mystère ❤️",
+        points: points
+      };
+    }
+
+    function clearPrepForm() {
+      resetUpload();
+      document.getElementById('input-clue').value = '';
+      document.getElementById('input-answer').value = '';
+      document.getElementById('input-points').value = 30;
+    }
+
+    function addRoundToQueue() {
+      const round = buildRoundFromPrep();
+      if (!round) return;
+      roundQueue.push(round);
+      clearPrepForm();
+      updateQueueUI();
+      showToast(`Manche ajoutée à la file (${roundQueue.length} prête${roundQueue.length > 1 ? 's' : ''}) !`);
+    }
+
+    function launchRoundNow() {
+      const round = buildRoundFromPrep();
+      if (!round) return;
+      clearPrepForm();
+      currentRound = round;
+      navigate('handoff');
+    }
+
+    function updateQueueUI() {
+      const panel = document.getElementById('queue-panel');
+      const list = document.getElementById('queue-list');
+      const homeBtn = document.getElementById('home-queue-btn');
+
+      document.getElementById('queue-count').textContent = roundQueue.length;
+      document.getElementById('home-queue-count').textContent = roundQueue.length;
+
+      if (roundQueue.length > 0) {
+        panel.classList.remove('hidden');
+        homeBtn.classList.remove('hidden');
+      } else {
+        panel.classList.add('hidden');
+        homeBtn.classList.add('hidden');
+      }
+
+      list.innerHTML = '';
+      roundQueue.forEach((r, idx) => {
+        const item = document.createElement('div');
+        item.className = 'flex items-center justify-between gap-3 p-2.5 rounded-2xl bg-cream border border-cream-dark';
+        item.innerHTML = `
+          <div class="flex items-center gap-3 min-w-0">
+            <img src="${r.imageDataUrl}" class="w-11 h-11 rounded-xl object-cover flex-shrink-0 blur-[2px]" alt="Miniature" />
+            <div class="min-w-0">
+              <div class="text-xs font-bold text-ink truncate">Manche #${idx + 1} • ${r.points} pts</div>
+              <div class="text-xs text-ink-muted truncate">Indice : ${escapeHtml(r.clue)}</div>
+            </div>
+          </div>
+          <button onclick="removeFromQueue(${idx})" class="p-2 text-ink-muted hover:text-coral transition-colors" title="Supprimer">🗑️</button>
+        `;
+        list.appendChild(item);
+      });
+    }
+
+    function removeFromQueue(idx) {
+      roundQueue.splice(idx, 1);
+      updateQueueUI();
+    }
+
+    function startFromQueue() {
+      if (roundQueue.length === 0) return;
+      currentRound = roundQueue.shift();
+      updateQueueUI();
+      navigate('handoff');
+    }
+
+    // =========================================================
+    // 6. MODE JEU : DEVINER LE SOUVENIR
+    // =========================================================
+    function beginPlayRound() {
+      if (!currentRound) {
+        navigate('home');
+        return;
+      }
+
+      playRevealedSet = new Set(currentRound.initialVisible);
+      playCurrentPoints = currentRound.points;
+      playIsRevealedAll = false;
+      playSeconds = 0;
+
+      // Remplir l'interface
+      document.getElementById('play-image').src = currentRound.imageDataUrl;
+      document.getElementById('play-clue-text').textContent = currentRound.clue;
+      document.getElementById('play-guess-input').value = '';
+      document.getElementById('play-active-controls').classList.remove('hidden');
+      document.getElementById('play-reveal-panel').classList.add('hidden');
+      document.getElementById('play-validation-buttons').classList.remove('hidden');
+      document.getElementById('play-next-buttons').classList.add('hidden');
+      document.getElementById('play-next-buttons').classList.remove('flex');
+
+      renderPlayGrid();
+      updatePlayStats();
+      navigate('play');
+      startPlayTimer();
+    }
+
+    function renderPlayGrid() {
+      const grid = document.getElementById('play-grid');
+      const size = currentRound.gridSize;
+      const total = size * size;
+
+      grid.style.gridTemplateColumns = `repeat(${size}, 1fr)`;
+      grid.style.gridTemplateRows = `repeat(${size}, 1fr)`;
+      grid.innerHTML = '';
+
+      for (let i = 0; i < total; i++) {
+        const cell = document.createElement('div');
+        const isRevealed = playRevealedSet.has(i);
+        cell.id = `play-tile-${i}`;
+        cell.className = `tile-cell ${isRevealed ? 'tile-play-revealed' : 'tile-play-hidden'}`;
+        cell.innerHTML = `<span class="tile-icon text-ink/35 text-sm sm:text-base transition-transform">?</span>`;
+
+        // Cliquer directement sur une case masquée la révèle (-5 pts)
+        cell.addEventListener('click', () => {
+          if (!playIsRevealedAll && !playRevealedSet.has(i)) {
+            revealSpecificTile(i);
+          }
+        });
+        grid.appendChild(cell);
+      }
+    }
+
+    function revealSpecificTile(index) {
+      playRevealedSet.add(index);
+      const cell = document.getElementById(`play-tile-${index}`);
+      if (cell) {
+        cell.classList.remove('tile-play-hidden');
+        cell.classList.add('tile-play-revealed');
+      }
+
+      // Pénalité de -5 pts (minimum 5 pts)
+      playCurrentPoints = Math.max(5, playCurrentPoints - 5);
+      updatePlayStats();
+
+      // Si toutes les cases sont découvertes, on passe en mode révélé
+      const total = currentRound.gridSize * currentRound.gridSize;
+      if (playRevealedSet.size >= total) {
+        revealAllPhoto();
+      }
+    }
+
+    function revealExtraTile() {
+      if (playIsRevealedAll) return;
+      const total = currentRound.gridSize * currentRound.gridSize;
+      const hiddenIndices = [];
+      for (let i = 0; i < total; i++) {
+        if (!playRevealedSet.has(i)) hiddenIndices.push(i);
+      }
+      if (hiddenIndices.length === 0) return;
+
+      const randomIdx = hiddenIndices[Math.floor(Math.random() * hiddenIndices.length)];
+      revealSpecificTile(randomIdx);
+    }
+
+    function revealAllPhoto() {
+      if (playIsRevealedAll) return;
+      playIsRevealedAll = true;
+      stopPlayTimer();
+
+      const total = currentRound.gridSize * currentRound.gridSize;
+      let delay = 0;
+      for (let i = 0; i < total; i++) {
+        if (!playRevealedSet.has(i)) {
+          playRevealedSet.add(i);
+          const cell = document.getElementById(`play-tile-${i}`);
+          if (cell) {
+            setTimeout(() => {
+              cell.classList.remove('tile-play-hidden');
+              cell.classList.add('tile-play-revealed');
+            }, delay);
+            delay += 25;
+          }
+        }
+      }
+
+      // Affiche la réponse attendue et les boutons de validation
+      document.getElementById('play-active-controls').classList.add('hidden');
+      document.getElementById('play-answer-display').textContent = currentRound.answer;
+      document.getElementById('validate-pts-label').textContent = playCurrentPoints;
+
+      const userGuess = document.getElementById('play-guess-input').value.trim();
+      const echoEl = document.getElementById('play-user-guess-echo');
+      if (userGuess) {
+        echoEl.textContent = `Ta proposition : « ${userGuess} »`;
+        echoEl.classList.remove('hidden');
+      } else {
+        echoEl.classList.add('hidden');
+      }
+
+      document.getElementById('play-reveal-panel').classList.remove('hidden');
+      updatePlayStats();
+    }
+
+    function validateRound(isWin) {
+      state.roundsPlayed += 1;
+      if (isWin) {
+        state.score += playCurrentPoints;
+        spawnFloatingScore(`+${playCurrentPoints} pts !`);
+      }
+      saveState();
+
+      // Masque les boutons de validation et affiche les options suivantes
+      document.getElementById('play-validation-buttons').classList.add('hidden');
+      const nextBox = document.getElementById('play-next-buttons');
+      nextBox.classList.remove('hidden');
+      nextBox.classList.add('flex');
+
+      const btnNextQueue = document.getElementById('btn-next-queue');
+      if (roundQueue.length > 0) {
+        document.getElementById('next-queue-remaining').textContent = roundQueue.length;
+        btnNextQueue.classList.remove('hidden');
+      } else {
+        btnNextQueue.classList.add('hidden');
+      }
+
+      // Vérifie si l'objectif du Lot Surprise est atteint
+      if (isWin && state.score >= state.targetScore && !state.rewardUnlockedShown) {
+        state.rewardUnlockedShown = true;
+        saveState();
+        setTimeout(() => {
+          openRewardModal();
+        }, 700);
+      }
+    }
+
+    function nextQueuedRound() {
+      if (roundQueue.length > 0) {
+        currentRound = roundQueue.shift();
+        updateQueueUI();
+        navigate('handoff');
+      } else {
+        navigate('prepare');
+      }
+    }
+
+    function updatePlayStats() {
+      const total = currentRound.gridSize * currentRound.gridSize;
+      document.getElementById('play-points').textContent = `${playCurrentPoints} pts`;
+      document.getElementById('play-tiles-stat').textContent = `${playRevealedSet.size} / ${total}`;
+    }
+
+    function startPlayTimer() {
+      stopPlayTimer();
+      document.getElementById('play-timer').textContent = '00:00';
+      playTimerInterval = setInterval(() => {
+        playSeconds++;
+        const mins = String(Math.floor(playSeconds / 60)).padStart(2, '0');
+        const secs = String(playSeconds % 60).padStart(2, '0');
+        document.getElementById('play-timer').textContent = `${mins}:${secs}`;
+      }, 1000);
+    }
+
+    function stopPlayTimer() {
+      if (playTimerInterval) {
+        clearInterval(playTimerInterval);
+        playTimerInterval = null;
+      }
+    }
+
+    function spawnFloatingScore(text) {
+      const anchor = document.getElementById('floating-score-anchor');
+      const badge = document.createElement('div');
+      badge.className = 'px-5 py-2.5 rounded-2xl bg-emerald-500 text-white font-bold text-2xl shadow-xl animate-score-float';
+      badge.textContent = text;
+      anchor.appendChild(badge);
+      setTimeout(() => badge.remove(), 1250);
+    }
+
+    // =========================================================
+    // 7. MODALE LOT SURPRISE & CONFETTIS
+    // =========================================================
+    function openRewardModal() {
+      document.getElementById('modal-final-score').textContent = `${state.score} pts`;
+      document.getElementById('modal-reward-text').textContent = state.rewardText;
+      document.getElementById('reward-locked-box').classList.remove('hidden');
+      document.getElementById('reward-unlocked-box').classList.add('hidden');
+      document.getElementById('modal-gift-emoji').textContent = '🎁';
+      document.getElementById('reward-modal').classList.remove('hidden');
+      startConfetti();
+    }
+
+    function openSurpriseReward() {
+      document.getElementById('reward-locked-box').classList.add('hidden');
+      document.getElementById('reward-unlocked-box').classList.remove('hidden');
+      document.getElementById('modal-gift-emoji').textContent = '🎉';
+      startConfetti();
+    }
+
+    function closeRewardModal() {
+      document.getElementById('reward-modal').classList.add('hidden');
+      stopConfetti();
+    }
+
+    function startNewGameAfterWin() {
+      closeRewardModal();
+      state.score = 0;
+      state.roundsPlayed = 0;
+      state.rewardUnlockedShown = false;
+      saveState();
+      navigate('home');
+      showToast("Nouvelle partie lancée ! Choisissez un nouveau Lot Surprise 🎁");
+    }
+
+    // Modale de réinitialisation
+    function openResetModal() {
+      document.getElementById('reset-modal').classList.remove('hidden');
+    }
+    function closeResetModal() {
+      document.getElementById('reset-modal').classList.add('hidden');
+    }
+    function confirmResetGame() {
+      closeResetModal();
+      state.score = 0;
+      state.roundsPlayed = 0;
+      state.rewardUnlockedShown = false;
+      roundQueue = [];
+      saveState();
+      updateQueueUI();
+      showToast("Partie réinitialisée !");
+    }
+
+    // =========================================================
+    // 8. ANIMATION CONFETTIS (CANVAS PUR JS)
+    // =========================================================
+    let confettiAnimId = null;
+    let confettiParticles = [];
+
+    function startConfetti() {
+      const canvas = document.getElementById('confetti-canvas');
+      canvas.classList.remove('hidden');
+      const ctx = canvas.getContext('2d');
+      canvas.width = window.innerWidth;
+      canvas.height = window.innerHeight;
+
+      const colors = ['#E06D53', '#EAB308', '#10B981', '#F472B6', '#60A5FA', '#FBBF24'];
+      confettiParticles = [];
+      for (let i = 0; i < 110; i++) {
+        confettiParticles.push({
+          x: Math.random() * canvas.width,
+          y: Math.random() * canvas.height - canvas.height,
+          w: Math.random() * 9 + 5,
+          h: Math.random() * 5 + 4,
+          color: colors[Math.floor(Math.random() * colors.length)],
+          speedY: Math.random() * 3 + 2.2,
+          speedX: (Math.random() - 0.5) * 2.5,
+          rotation: Math.random() * 360,
+          rotSpeed: (Math.random() - 0.5) * 8
+        });
+      }
+
+      if (confettiAnimId) cancelAnimationFrame(confettiAnimId);
+
+      function draw() {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        confettiParticles.forEach(p => {
+          p.y += p.speedY;
+          p.x += p.speedX;
+          p.rotation += p.rotSpeed;
+          if (p.y > canvas.height + 20) {
+            p.y = -20;
+            p.x = Math.random() * canvas.width;
+          }
+          ctx.save();
+          ctx.translate(p.x, p.y);
+          ctx.rotate((p.rotation * Math.PI) / 180);
+          ctx.fillStyle = p.color;
+          ctx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h);
+          ctx.restore();
+        });
+        confettiAnimId = requestAnimationFrame(draw);
+      }
+      draw();
+    }
+
+    function stopConfetti() {
+      if (confettiAnimId) {
+        cancelAnimationFrame(confettiAnimId);
+        confettiAnimId = null;
+      }
+      const canvas = document.getElementById('confetti-canvas');
+      canvas.classList.add('hidden');
+    }
+
+    // =========================================================
+    // 9. UTILITAIRES (TOASTS & ÉCHAPPEMENT HTML)
+    // =========================================================
+    function showToast(message, type = 'info') {
+      const container = document.getElementById('toast-container');
+      const toast = document.createElement('div');
+      const bg = type === 'error' ? 'bg-rose-600 text-white' : 'bg-ink text-white';
+      toast.className = `${bg} px-4 py-3 rounded-2xl text-xs sm:text-sm font-medium shadow-lg text-center animate-pop-in`;
+      toast.textContent = message;
+      container.appendChild(toast);
+      setTimeout(() => {
+        toast.style.opacity = '0';
+        toast.style.transition = 'opacity 0.3s ease';
+        setTimeout(() => toast.remove(), 300);
+      }, 2800);
+    }
+
+    function escapeHtml(str) {
+      return str.replace(/[&<>"']/g, m => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+      }[m]));
+    }
+
+    // Démarrage au chargement de la page
+    window.addEventListener('DOMContentLoaded', () => {
+      loadState();
+      updateQueueUI();
+    });
+  </script>
+</body>
+</html>
